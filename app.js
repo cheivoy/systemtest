@@ -2,7 +2,7 @@ const API_BASE = "https://d1-template.cherrycywong0907.workers.dev";
 // =====================================================
 // ===  全域設定與常數
 // =====================================================
-const WORKER_URL = "https://d1-template.cherrycywong0907.workers.dev";
+const WORKER_URL = API_BASE;
 
 const metrics = [
     { l: '人頭狗', k: 'kill' }, { l: '傷害狗', k: 'pDmg' }, { l: '拆遷大隊', k: 'bDmg' },
@@ -23,9 +23,8 @@ let totalReportsInTimeframe = 0, currentReportId = null;
 // =====================================================
 // ===  模式管理（本地 / 雲端）
 // =====================================================
-// storageMode: 'local' | 'cloud'
 let storageMode = 'local';
-let currentUser = null; // { username, token, guild }
+let currentUser = null;
 
 const LOCALSTORAGE_HISTORIES_KEY = 'nsh_local_histories';
 const LOCALSTORAGE_MEMBERS_KEY = 'nsh_local_members';
@@ -67,7 +66,6 @@ function updateModeBanner() {
         }
         if (authBtn) authBtn.style.display = '';
         if (logoutBtn) logoutBtn.style.display = 'none';
-        // 加上 syncBtn 存在的防呆判斷
         if (syncBtn && !isViewMode) syncBtn.style.display = '';
         if (shareNote) shareNote.style.display = '';
     }
@@ -96,7 +94,7 @@ async function doRegister() {
     const msgEl = document.getElementById('auth-msg');
     if (!username || !password) { msgEl.textContent = '帳號和密碼不能為空'; return; }
     try {
-        const res = await fetch(WORKER_URL + "/api/auth/register", {
+        const res = await fetch(`${WORKER_URL}/api/auth/register`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ username, password, guild })
@@ -115,14 +113,14 @@ async function doLogin() {
     const msgEl = document.getElementById('auth-msg');
     if (!username || !password) { msgEl.textContent = '帳號和密碼不能為空'; return; }
     try {
-        const res = await fetch(WORKER_URL + "/api/auth/login", {
+        const res = await fetch(`${WORKER_URL}/api/auth/login`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ username, password })
         });
         const data = await res.json();
         if (!res.ok) { msgEl.textContent = data.error || '登入失敗'; return; }
-        // 加入 share_id 屬性
+
         currentUser = {
             username: data.username,
             token: data.token,
@@ -171,7 +169,6 @@ function toggleSection(id) {
     }
 }
 
-// 初始化折疊板塊（展開）
 function initSections() {
     ['sec-mvp-a', 'sec-table-a', 'sec-mvp-b', 'sec-table-b'].forEach(id => {
         const el = document.getElementById(id);
@@ -190,7 +187,6 @@ const shareId = urlParams.get('share');
 // ===  初始化
 // =====================================================
 window.onload = async () => {
-    // 嘗試恢復登入狀態
     const savedUser = localStorage.getItem(LOCALSTORAGE_USER_KEY);
     if (savedUser) {
         try {
@@ -201,12 +197,18 @@ window.onload = async () => {
 
     if (isViewMode) {
         document.querySelectorAll('.admin-only').forEach(el => el.remove());
-        document.getElementById('m-note').readOnly = true;
-        document.getElementById('mm-note').readOnly = true;
-        document.getElementById('custom-title').readOnly = true;
-        document.getElementById('sys-title').innerText = "NSH 查看模式";
-        document.getElementById('mm-job-view').style.display = 'inline-block';
-        document.getElementById('mm-tag-view').style.display = 'inline-block';
+        const mNote = document.getElementById('m-note');
+        if (mNote) mNote.readOnly = true;
+        const mmNote = document.getElementById('mm-note');
+        if (mmNote) mmNote.readOnly = true;
+        const customTitle = document.getElementById('custom-title');
+        if (customTitle) customTitle.readOnly = true;
+        const sysTitle = document.getElementById('sys-title');
+        if (sysTitle) sysTitle.innerText = "NSH 查看模式";
+        const mmJobView = document.getElementById('mm-job-view');
+        if (mmJobView) mmJobView.style.display = 'inline-block';
+        const mmTagView = document.getElementById('mm-tag-view');
+        if (mmTagView) mmTagView.style.display = 'inline-block';
     }
 
     const matchDateEl = document.getElementById('match-date');
@@ -221,47 +223,37 @@ window.onload = async () => {
 };
 
 // =====================================================
-// ===  fetchAllHistories（本地 + 雲端通用）
+// ===  fetchAllHistories
 // =====================================================
 async function fetchAllHistories() {
     try {
         let apiUrl = WORKER_URL + "/api/histories?t=" + Date.now();
 
-        // ⭐ 分享模式（最優先）
         if (shareId) {
             apiUrl += "&share=" + shareId;
-
-            const res = await fetch(apiUrl, {
-                cache: "no-store"
-            });
-
+            const res = await fetch(apiUrl, { cache: "no-store" });
             allHistories = await res.json();
         }
-        // ⭐ 登入模式
         else if (storageMode === 'cloud' && currentUser) {
             const res = await fetch(apiUrl, {
                 cache: "no-store",
                 headers: { 'Authorization': 'Bearer ' + currentUser.token }
             });
-
             allHistories = await res.json();
         }
-        // ⭐ 本地模式
         else {
             allHistories = getLocalHistories();
         }
-
         renderHistoryList();
     } catch (e) {
         console.error("獲取戰報失敗", e);
-
-        // fallback
         allHistories = getLocalHistories();
         renderHistoryList();
     }
 }
+
 // =====================================================
-// ===  防呆：重複上傳檢查（需求5）
+// ===  重複上傳檢查
 // =====================================================
 function isDuplicateReport(date, guildA, session) {
     return allHistories.some(h => {
@@ -275,7 +267,7 @@ function isDuplicateReport(date, guildA, session) {
 }
 
 // =====================================================
-// ===  saveHistory（本地版 / 雲端版統一入口）
+// ===  saveHistory
 // =====================================================
 async function saveHistory() {
     const id = "rep_" + Date.now();
@@ -286,7 +278,6 @@ async function saveHistory() {
     const titleA = document.getElementById('custom-title').value;
     const session = ms ? ms.value : '第一場';
 
-    // === 防呆：同幫會+同日期+同場次 ===
     if (isDuplicateReport(date, titleA, session)) {
         alert(`⚠️ 防呆提醒：\n「${titleA}」在 ${date} 的【${session}】已存在！\n請確認是否重複上傳，或選擇不同場次。`);
         return;
@@ -326,7 +317,6 @@ function saveHistoryToLocal(payload) {
     localHistories.unshift(record);
     saveLocalHistories(localHistories);
 
-    // 更新本地成員
     const membersMap = getLocalMembers();
     payload.rawData.gA.forEach(p => {
         if (!membersMap[p.name]) {
@@ -362,15 +352,13 @@ async function saveHistoryToCloud(payload) {
 }
 
 // =====================================================
-// ===  同步本地到雲端（需求5）
+// ===  同步本地到雲端
 // =====================================================
 async function syncLocalToCloud() {
     if (!currentUser) { alert('請先登入帳號'); return; }
-
     const localHistories = getLocalHistories();
     if (localHistories.length === 0) { alert('本地沒有可同步的戰報'); return; }
 
-    // 取得雲端已有戰報，找出衝突
     let cloudHistories = [];
     try {
         const res = await fetch(WORKER_URL + "/api/histories?t=" + Date.now(), {
@@ -420,7 +408,6 @@ async function syncLocalToCloud() {
         listEl.innerHTML = '';
     }
 
-    // 暫存待同步資料
     window._pendingSyncData = { safe, conflicts, allLocal: localHistories };
     document.getElementById('sync-confirm-modal').style.display = 'flex';
 }
@@ -453,7 +440,6 @@ async function confirmSync() {
         } catch (e) { failCount++; }
     }
 
-    // 清除已同步的本地資料
     const remaining = allLocal.filter(lh => !toSync.find(s => s.id === lh.id));
     saveLocalHistories(remaining);
     if (remaining.length === 0) saveLocalMembers({});
@@ -465,7 +451,7 @@ async function confirmSync() {
 }
 
 // =====================================================
-// ===  deleteHist（本地 + 雲端）
+// ===  deleteHist
 // =====================================================
 async function deleteHist(e, id) {
     e.stopPropagation();
@@ -478,7 +464,6 @@ async function deleteHist(e, id) {
             body: JSON.stringify({ id })
         });
     } else {
-        // 本地刪除
         const histories = getLocalHistories();
         const target = histories.find(h => h.id === id);
         if (target) {
@@ -554,12 +539,10 @@ function renderHistoryList() {
     const filtered = allHistories.filter(h => {
         let matchData = {};
         try { matchData = JSON.parse(h.raw_json); } catch (e) { }
-
         const matchSearch = h.guild_a.toLowerCase().includes(search) || (h.guild_b && h.guild_b.toLowerCase().includes(search));
         const matchTime = isWithinDays(h.date, timeFilter);
         const matchWL = (winLoss === 'all' || matchData.result === winLoss);
         const matchType = (typeFilter === 'all' || matchData.matchType === typeFilter);
-
         return matchSearch && matchTime && matchWL && matchType;
     });
 
@@ -596,22 +579,16 @@ function viewHistory(id) {
     if (h) {
         const d = JSON.parse(h.raw_json);
         gA = d.gA; gB = d.gB; full = [...gA, ...gB];
-
         document.getElementById('display-title').innerText = d.nameA || h.guild_a;
         document.getElementById('name-b-title').innerText = d.nameB || '未知';
-
         const matchResultEl = document.getElementById('match-result');
         if (matchResultEl && d.result) matchResultEl.value = d.result;
-
         const customTitleEl = document.getElementById('custom-title');
         if (customTitleEl && d.nameA) customTitleEl.value = d.nameA;
-
         const matchTypeEl = document.getElementById('match-type');
         if (matchTypeEl && d.matchType) matchTypeEl.value = d.matchType;
-
         const matchSessionEl = document.getElementById('match-session');
         if (matchSessionEl && d.session) matchSessionEl.value = d.session;
-
         switchPage('report');
         renderFilterButtons();
         renderReport();
@@ -654,7 +631,7 @@ function setJobFilter(j) { currentJobFilter = j; renderFilterButtons(); renderRe
 function sortBy(team, key) { (team === 'a' ? gA : gB).sort((a, b) => b[key] - a[key]); renderReport(); }
 
 // =====================================================
-// ===  Modal：單場詳細（雷達圖 Bug Fix）
+// ===  Modal 詳細（單場）
 // =====================================================
 async function openModal(n) {
     focusPlayer = full.find(x => x.name === n);
@@ -669,7 +646,6 @@ async function openModal(n) {
 化羽：${focusPlayer.spring} ｜ 焚骨：${focusPlayer.bone}
 `;
 
-    // 備註（雲端 or 本地）
     let parsedNote = "";
     if (storageMode === 'cloud' && currentUser) {
         try {
@@ -697,7 +673,6 @@ async function openModal(n) {
         stats[c.k] = { max: Math.max(...vals, 1), min: Math.min(...vals, 0) };
     });
 
-    // ===== Bug Fix: 重建 canvas 以確保 context 正確 =====
     if (chart) { chart.destroy(); chart = null; }
     const oldCanvas = document.getElementById('radarChart');
     const newCanvas = document.createElement('canvas');
@@ -726,7 +701,7 @@ async function openModal(n) {
 }
 
 // =====================================================
-// ===  Modal：成員檔案室詳細（雷達圖 Bug Fix）
+// ===  Modal 詳細（成員）
 // =====================================================
 async function openMemberDetail(id) {
     const m = dbMembersMap.find(x => x.id === id);
@@ -767,7 +742,6 @@ async function openMemberDetail(id) {
         globalStats[c.k] = { max: Math.max(...peerAvgs, 1), min: Math.min(...peerAvgs, 0) };
     });
 
-    // ===== Bug Fix: 重建 canvas =====
     if (memberChart) { memberChart.destroy(); memberChart = null; }
     const oldMCanvas = document.getElementById('memberRadarChart');
     const newMCanvas = document.createElement('canvas');
@@ -807,14 +781,9 @@ async function loadDbData() {
     const infoMap = {};
     const jobSet = new Set();
 
-    // ⭐⭐⭐ 這段是重點（已整合 share 模式）
     if (shareId) {
         let apiUrl = WORKER_URL + "/api/members?t=" + Date.now() + "&share=" + shareId;
-
-        const res = await fetch(apiUrl, {
-            cache: "no-store"
-        });
-
+        const res = await fetch(apiUrl, { cache: "no-store" });
         dbRaw = await res.json();
     }
     else if (storageMode === 'cloud' && currentUser) {
@@ -822,14 +791,12 @@ async function loadDbData() {
             cache: "no-store",
             headers: { 'Authorization': 'Bearer ' + currentUser.token }
         });
-
         dbRaw = await res.json();
     }
     else {
         const membersMap = getLocalMembers();
         dbRaw = Object.values(membersMap);
     }
-
 
     dbRaw.forEach(m => {
         let noteStr = "", tagStr = "none";
@@ -929,7 +896,6 @@ function sortDb(key) {
 async function saveMemberProfile() {
     const newNote = document.getElementById('mm-note').value;
     const newTag = document.getElementById('mm-tag').value;
-
     if (storageMode === 'cloud' && currentUser) {
         const payload = { id: focusPlayer.id, note: JSON.stringify({ text: newNote, tag: newTag }) };
         await fetch(WORKER_URL + "/api/update-note", {
@@ -943,7 +909,6 @@ async function saveMemberProfile() {
         membersMap[focusPlayer.id].note = JSON.stringify({ text: newNote, tag: newTag });
         saveLocalMembers(membersMap);
     }
-
     alert("檔案已更新！");
     await loadDbData();
 }
@@ -1011,7 +976,8 @@ function switchPage(p) {
     document.getElementById('page-report').style.display = p === 'report' ? 'block' : 'none';
     document.getElementById('page-db').style.display = p === 'db' ? 'block' : 'none';
     document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
-    document.getElementById('nav-' + p).classList.add('active');
+    const navItem = document.getElementById('nav-' + p);
+    if (navItem) navItem.classList.add('active');
     if (p === 'db') loadDbData();
 }
 
@@ -1023,11 +989,10 @@ function copyShareLink(mode) {
         if (!confirm('⚠️ 目前為本地模式，分享鏈結需先同步至雲端。\n是否仍要複製鏈結（他人可能無法開啟）？')) return;
     }
     const url = new URL(window.location.href.split('?')[0]);
-
-    url.searchParams.set('share', currentUser.share_id);
-
+    if (currentUser && currentUser.share_id) {
+        url.searchParams.set('share', currentUser.share_id);
+    }
     if (mode === 'view') url.searchParams.set('mode', 'view');
-
     navigator.clipboard.writeText(url.toString());
     alert("鏈結已複製！");
 }
@@ -1045,12 +1010,11 @@ function toggleMobileMenu() {
     }
 }
 
-// 覆寫 switchPage 以在手機版自動關閉側邊欄
 const _origSwitchPage = switchPage;
 switchPage = function (p) {
     _origSwitchPage(p);
     if (window.innerWidth <= 768) {
         const sidebar = document.querySelector('.sidebar');
-        if (sidebar.classList.contains('active')) toggleMobileMenu();
+        if (sidebar && sidebar.classList.contains('active')) toggleMobileMenu();
     }
 };
